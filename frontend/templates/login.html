@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Werkzeug-Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-box">
+            <h1>🔧 Werkzeug-Manager</h1>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="benutzername">Benutzername</label>
+                    <input type="text" id="benutzername" name="benutzername" required autofocus>
+                </div>
+                <div class="form-group">
+                    <label for="passwort">Passwort</label>
+                    <input type="password" id="passwort" name="passwort" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">Anmelden</button>
+            </form>
+            <div id="error-message" style="margin-top: 20px;"></div>
+        </div>
+    </div>
+
+    <script src="/static/js/utils.js"></script>
+    <script>
+        // Prüfe ob bereits eingeloggt
+        fetch('/api/me')
+            .then(response => {
+                if (response.ok) {
+                    window.location.href = '/dashboard';
+                }
+            })
+            .catch(() => {});
+
+        document.getElementById('loginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const benutzername = document.getElementById('benutzername').value;
+            const passwort = document.getElementById('passwort').value;
+            const errorDiv = document.getElementById('error-message');
+
+            try {
+                const response = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ benutzername, passwort })
+                });
+
+                if (response.ok) {
+                    window.location.href = '/dashboard';
+                } else {
+                    const data = await response.json();
+                    errorDiv.innerHTML = `<div class="message error">${data.detail}</div>`;
+                }
+            } catch (error) {
+                errorDiv.innerHTML = '<div class="message error">Verbindungsfehler. Bitte versuchen Sie es erneut.</div>';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR-Codes - Werkzeug-Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .qr-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 30px;
+            margin-top: 30px;
+        }
+
+        .qr-item {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .qr-item h3 {
+            margin-bottom: 10px;
+            color: #333;
+            font-size: 20px;
+        }
+
+        .qr-item .qr-code-text {
+            font-family: monospace;
+            color: #666;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+
+        .qr-item img {
+            width: 100%;
+            max-width: 250px;
+            height: auto;
+            border: 2px solid #e0e0e0;
+            border-radius: 5px;
+            padding: 10px;
+            background: white;
+        }
+
+        .qr-item .description {
+            color: #888;
+            font-size: 14px;
+            margin-top: 10px;
+            font-style: italic;
+        }
+
+        .print-controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        @media print {
+            body {
+                background: white;
+            }
+
+            .navbar,
+            .print-controls {
+                display: none !important;
+            }
+
+            .card {
+                box-shadow: none;
+                padding: 0;
+            }
+
+            .qr-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .qr-item {
+                margin-bottom: 40px;
+                border: 1px solid #ddd;
+            }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="navbar-brand">🔧 Werkzeug-Manager</div>
+            <div class="navbar-menu">
+                <a href="/dashboard">Übersicht</a>
+                <a href="/scanner">Scanner</a>
+                <a href="/qrcodes">QR-Codes</a>
+                <a href="/admin" id="adminLink" style="display: none;">Admin</a>
+                <div class="user-info">
+                    <span class="user-name" id="userName"></span>
+                    <button class="btn btn-secondary" onclick="logout()">Abmelden</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="card">
+            <h2>Alle QR-Codes</h2>
+            <p style="color: #666; margin-bottom: 20px;">
+                Hier können Sie alle QR-Codes für Ihre Werkzeuge anzeigen, herunterladen oder ausdrucken.
+            </p>
+
+            <div class="print-controls">
+                <button class="btn btn-primary" onclick="window.print()">Alle drucken</button>
+                <button class="btn btn-success" onclick="downloadAll()">Alle herunterladen (ZIP)</button>
+                <label style="display: flex; align-items: center; gap: 10px;">
+                    <input type="checkbox" id="showAvailableOnly"> Nur verfügbare Werkzeuge anzeigen
+                </label>
+            </div>
+
+            <div id="qrGrid" class="qr-grid">
+                <div class="loading">Lädt QR-Codes...</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/utils.js"></script>
+    <script>
+        let allTools = [];
+
+        async function init() {
+            const user = await checkAuth();
+            if (!user) return;
+
+            document.getElementById('userName').textContent = user.name;
+            if (user.ist_admin) {
+                document.getElementById('adminLink').style.display = 'block';
+            }
+
+            await loadQRCodes();
+
+            // Filter-Checkbox
+            document.getElementById('showAvailableOnly').addEventListener('change', displayQRCodes);
+        }
+
+        async function loadQRCodes() {
+            try {
+                const response = await fetch('/api/werkzeuge');
+                allTools = await response.json();
+                displayQRCodes();
+            } catch (error) {
+                showMessage('Fehler beim Laden der Werkzeuge', 'error');
+                console.error(error);
+            }
+        }
+
+        function displayQRCodes() {
+            const showAvailableOnly = document.getElementById('showAvailableOnly').checked;
+            const tools = showAvailableOnly
+                ? allTools.filter(t => t.ist_verfuegbar)
+                : allTools;
+
+            const grid = document.getElementById('qrGrid');
+
+            if (tools.length === 0) {
+                grid.innerHTML = '<p style="text-align: center; color: #666;">Keine Werkzeuge gefunden</p>';
+                return;
+            }
+
+            grid.innerHTML = tools.map(tool => {
+                const statusClass = tool.ist_verfuegbar ? 'verfuegbar' : 'ausgeliehen';
+                const statusText = tool.ist_verfuegbar ? '✓ Verfügbar' : '✗ Ausgeliehen';
+
+                return `
+                    <div class="qr-item">
+                        <h3>${tool.name}</h3>
+                        <div class="qr-code-text">${tool.qr_code}</div>
+                        <img src="/api/werkzeuge/${tool.id}/qrcode"
+                             alt="QR-Code für ${tool.name}"
+                             loading="lazy">
+                        ${tool.beschreibung ? `<div class="description">${tool.beschreibung}</div>` : ''}
+                        <div style="margin-top: 15px;">
+                            <span class="status-badge ${statusClass}">${statusText}</span>
+                        </div>
+                        <div style="margin-top: 15px;">
+                            <a href="/api/werkzeuge/${tool.id}/qrcode"
+                               download="${tool.name.replace(' ', '_')}_QR.png"
+                               class="btn btn-primary"
+                               style="font-size: 14px; padding: 8px 16px; text-decoration: none;">
+                                Herunterladen
+                            </a>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function downloadAll() {
+            showMessage('Download-Funktion für alle QR-Codes wird vorbereitet...', 'info');
+
+            // Einfache Lösung: Öffne jeden QR-Code in einem neuen Tab
+            // (Eine ZIP-Funktion würde zusätzliche Backend-Logik erfordern)
+            for (const tool of allTools) {
+                const link = document.createElement('a');
+                link.href = `/api/werkzeuge/${tool.id}/qrcode`;
+                link.download = `${tool.name.replace(' ', '_')}_QR.png`;
+                link.click();
+
+                // Kleine Verzögerung zwischen Downloads
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+
+            showMessage('Downloads gestartet', 'success');
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Werkzeug-Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="navbar-brand">🔧 Werkzeug-Manager</div>
+            <div class="navbar-menu">
+                <a href="/dashboard">Übersicht</a>
+                <a href="/scanner">Scanner</a>
+                <a href="/qrcodes">QR-Codes</a>
+                <a href="/admin">Admin</a>
+                <div class="user-info">
+                    <span class="user-name" id="userName"></span>
+                    <button class="btn btn-secondary" onclick="logout()">Abmelden</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="card">
+            <h2>Neues Werkzeug anlegen</h2>
+            <form id="werkzeugForm">
+                <div class="form-group">
+                    <label for="werkzeugName">Name *</label>
+                    <input type="text" id="werkzeugName" required>
+                </div>
+                <div class="form-group">
+                    <label for="werkzeugBeschreibung">Beschreibung</label>
+                    <textarea id="werkzeugBeschreibung"></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Werkzeug anlegen</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>Werkzeug-Verwaltung</h2>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Beschreibung</th>
+                            <th>QR-Code</th>
+                            <th>Status</th>
+                            <th>Aktionen</th>
+                        </tr>
+                    </thead>
+                    <tbody id="werkzeugeBody">
+                        <tr>
+                            <td colspan="5" style="text-align: center;">Lädt...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Neuen Mitarbeiter anlegen</h2>
+            <form id="mitarbeiterForm">
+                <div class="form-group">
+                    <label for="mitarbeiterBenutzername">Benutzername *</label>
+                    <input type="text" id="mitarbeiterBenutzername" required>
+                </div>
+                <div class="form-group">
+                    <label for="mitarbeiterName">Name *</label>
+                    <input type="text" id="mitarbeiterName" required>
+                </div>
+                <div class="form-group">
+                    <label for="mitarbeiterPasswort">Passwort *</label>
+                    <input type="password" id="mitarbeiterPasswort" required>
+                </div>
+                <div class="form-group checkbox-group">
+                    <input type="checkbox" id="mitarbeiterAdmin">
+                    <label for="mitarbeiterAdmin">Admin-Rechte</label>
+                </div>
+                <button type="submit" class="btn btn-primary">Mitarbeiter anlegen</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>Mitarbeiter-Verwaltung</h2>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Benutzername</th>
+                            <th>Name</th>
+                            <th>Admin</th>
+                            <th>Erstellt am</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mitarbeiterBody">
+                        <tr>
+                            <td colspan="4" style="text-align: center;">Lädt...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Ausleihen-Historie</h2>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Werkzeug</th>
+                            <th>Mitarbeiter</th>
+                            <th>Ausgeliehen am</th>
+                            <th>Zurückgegeben am</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historieBody">
+                        <tr>
+                            <td colspan="5" style="text-align: center;">Lädt...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal für QR-Code Anzeige -->
+    <div id="qrModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; align-items: center; justify-content: center;">
+        <div style="background: white; padding: 30px; border-radius: 10px; max-width: 400px; text-align: center;">
+            <h3 id="qrModalTitle" style="margin-bottom: 20px;">QR-Code</h3>
+            <div id="qrCodeContainer"></div>
+            <button class="btn btn-secondary" onclick="closeQRModal()" style="margin-top: 20px;">Schließen</button>
+        </div>
+    </div>
+
+    <script src="/static/js/utils.js"></script>
+    <script>
+        async function init() {
+            const user = await checkAuth();
+            if (!user) return;
+
+            if (!user.ist_admin) {
+                showMessage('Keine Berechtigung für diesen Bereich', 'error');
+                setTimeout(() => window.location.href = '/dashboard', 2000);
+                return;
+            }
+
+            document.getElementById('userName').textContent = user.name;
+
+            loadWerkzeuge();
+            loadMitarbeiter();
+            loadHistorie();
+        }
+
+        // Werkzeug-Formular
+        document.getElementById('werkzeugForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const name = document.getElementById('werkzeugName').value;
+            const beschreibung = document.getElementById('werkzeugBeschreibung').value;
+
+            try {
+                const response = await fetch('/api/werkzeuge', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, beschreibung })
+                });
+
+                if (response.ok) {
+                    showMessage('Werkzeug erfolgreich angelegt', 'success');
+                    e.target.reset();
+                    loadWerkzeuge();
+                } else {
+                    const data = await response.json();
+                    showMessage(data.detail, 'error');
+                }
+            } catch (error) {
+                showMessage('Fehler beim Anlegen des Werkzeugs', 'error');
+                console.error(error);
+            }
+        });
+
+        // Mitarbeiter-Formular
+        document.getElementById('mitarbeiterForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const benutzername = document.getElementById('mitarbeiterBenutzername').value;
+            const name = document.getElementById('mitarbeiterName').value;
+            const passwort = document.getElementById('mitarbeiterPasswort').value;
+            const ist_admin = document.getElementById('mitarbeiterAdmin').checked;
+
+            try {
+                const response = await fetch('/api/mitarbeiter', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ benutzername, name, passwort, ist_admin })
+                });
+
+                if (response.ok) {
+                    showMessage('Mitarbeiter erfolgreich angelegt', 'success');
+                    e.target.reset();
+                    loadMitarbeiter();
+                } else {
+                    const data = await response.json();
+                    showMessage(data.detail, 'error');
+                }
+            } catch (error) {
+                showMessage('Fehler beim Anlegen des Mitarbeiters', 'error');
+                console.error(error);
+            }
+        });
+
+        async function loadWerkzeuge() {
+            try {
+                const response = await fetch('/api/werkzeuge');
+                const werkzeuge = await response.json();
+
+                const tbody = document.getElementById('werkzeugeBody');
+
+                if (werkzeuge.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">Keine Werkzeuge vorhanden</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = werkzeuge.map(w => {
+                    const statusClass = w.ist_verfuegbar ? 'verfuegbar' : 'ausgeliehen';
+                    const statusText = w.ist_verfuegbar ? 'Verfügbar' : 'Ausgeliehen';
+
+                    return `
+                        <tr>
+                            <td><strong>${w.name}</strong></td>
+                            <td>${w.beschreibung || '-'}</td>
+                            <td><code>${w.qr_code}</code></td>
+                            <td><span class="status-badge ${statusClass}">${statusText}</span></td>
+                            <td>
+                                <button class="btn btn-primary" onclick="showQRCode(${w.id}, '${w.name}')" style="padding: 5px 10px; font-size: 12px;">QR-Code</button>
+                                ${w.ist_verfuegbar ? `<button class="btn btn-danger" onclick="deleteWerkzeug(${w.id})" style="padding: 5px 10px; font-size: 12px;">Löschen</button>` : ''}
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (error) {
+                showMessage('Fehler beim Laden der Werkzeuge', 'error');
+                console.error(error);
+            }
+        }
+
+        async function loadMitarbeiter() {
+            try {
+                const response = await fetch('/api/mitarbeiter');
+                const mitarbeiter = await response.json();
+
+                const tbody = document.getElementById('mitarbeiterBody');
+
+                if (mitarbeiter.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" style="text-align: center;">Keine Mitarbeiter vorhanden</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = mitarbeiter.map(m => `
+                    <tr>
+                        <td>${m.benutzername}</td>
+                        <td>${m.name}</td>
+                        <td>${m.ist_admin ? '✓' : '-'}</td>
+                        <td>${formatDate(m.erstellt_am)}</td>
+                    </tr>
+                `).join('');
+            } catch (error) {
+                showMessage('Fehler beim Laden der Mitarbeiter', 'error');
+                console.error(error);
+            }
+        }
+
+        async function loadHistorie() {
+            try {
+                const response = await fetch('/api/ausleihen');
+                const ausleihen = await response.json();
+
+                const tbody = document.getElementById('historieBody');
+
+                if (ausleihen.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">Keine Ausleihen vorhanden</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = ausleihen.slice(0, 20).map(a => {
+                    const status = a.ist_aktiv ? 'Aktiv' : 'Abgeschlossen';
+                    const statusClass = a.ist_aktiv ? 'ausgeliehen' : 'verfuegbar';
+
+                    return `
+                        <tr>
+                            <td>${a.werkzeug_name}</td>
+                            <td>${a.mitarbeiter_name}</td>
+                            <td>${formatDateTime(a.ausgeliehen_am)}</td>
+                            <td>${a.zurueckgegeben_am ? formatDateTime(a.zurueckgegeben_am) : '-'}</td>
+                            <td><span class="status-badge ${statusClass}">${status}</span></td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (error) {
+                showMessage('Fehler beim Laden der Historie', 'error');
+                console.error(error);
+            }
+        }
+
+        async function deleteWerkzeug(id) {
+            if (!confirm('Werkzeug wirklich löschen?')) return;
+
+            try {
+                const response = await fetch(`/api/werkzeuge/${id}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    showMessage('Werkzeug gelöscht', 'success');
+                    loadWerkzeuge();
+                } else {
+                    const data = await response.json();
+                    showMessage(data.detail, 'error');
+                }
+            } catch (error) {
+                showMessage('Fehler beim Löschen', 'error');
+                console.error(error);
+            }
+        }
+
+        function showQRCode(id, name) {
+            const modal = document.getElementById('qrModal');
+            const container = document.getElementById('qrCodeContainer');
+            const title = document.getElementById('qrModalTitle');
+
+            title.textContent = `QR-Code: ${name}`;
+            container.innerHTML = `<img src="/api/werkzeuge/${id}/qrcode" alt="QR-Code" style="max-width: 100%; border: 2px solid #e0e0e0; border-radius: 10px; padding: 10px;">
+                <p style="margin-top: 15px; color: #666;">Rechtsklick → Bild speichern unter</p>`;
+            modal.style.display = 'flex';
+        }
+
+        function closeQRModal() {
+            document.getElementById('qrModal').style.display = 'none';
+        }
+
+        // Modal schließen bei Klick außerhalb
+        document.getElementById('qrModal').addEventListener('click', (e) => {
+            if (e.target.id === 'qrModal') {
+                closeQRModal();
+            }
+        });
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Werkzeug-Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="navbar-brand">🔧 Werkzeug-Manager</div>
+            <div class="navbar-menu">
+                <a href="/dashboard">Übersicht</a>
+                <a href="/scanner">Scanner</a>
+                <a href="/qrcodes">QR-Codes</a>
+                <a href="/admin" id="adminLink" style="display: none;">Admin</a>
+                <div class="user-info">
+                    <span class="user-name" id="userName"></span>
+                    <button class="btn btn-secondary" onclick="logout()">Abmelden</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-value" id="totalTools">-</div>
+                <div class="stat-label">Werkzeuge gesamt</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="availableTools">-</div>
+                <div class="stat-label">Verfügbar</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="borrowedTools">-</div>
+                <div class="stat-label">Ausgeliehen</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Alle Werkzeuge</h2>
+            <div style="margin-bottom: 20px;">
+                <button class="btn btn-primary" onclick="filterTools('all')" id="btnAll">Alle</button>
+                <button class="btn btn-success" onclick="filterTools('verfuegbar')" id="btnAvailable">Verfügbar</button>
+                <button class="btn btn-secondary" onclick="filterTools('ausgeliehen')" id="btnBorrowed">Ausgeliehen</button>
+            </div>
+            <div id="werkzeugGrid" class="werkzeug-grid">
+                <div class="loading">Lädt Werkzeuge...</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Aktive Ausleihen</h2>
+            <div class="table-container">
+                <table id="ausleihenTable">
+                    <thead>
+                        <tr>
+                            <th>Werkzeug</th>
+                            <th>Mitarbeiter</th>
+                            <th>Ausgeliehen seit</th>
+                            <th>Dauer</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ausleihenBody">
+                        <tr>
+                            <td colspan="4" style="text-align: center;">Lädt Ausleihen...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/utils.js"></script>
+    <script>
+        let allTools = [];
+        let currentFilter = 'all';
+
+        async function loadData() {
+            // Prüfe Auth und hole User-Info
+            const user = await checkAuth();
+            if (!user) return;
+
+            document.getElementById('userName').textContent = user.name;
+            if (user.ist_admin) {
+                document.getElementById('adminLink').style.display = 'block';
+            }
+
+            // Lade Werkzeuge
+            await loadWerkzeuge();
+
+            // Lade Ausleihen
+            await loadAusleihen();
+        }
+
+        async function loadWerkzeuge() {
+            try {
+                const response = await fetch('/api/werkzeuge');
+                allTools = await response.json();
+
+                updateStats();
+                displayTools();
+            } catch (error) {
+                showMessage('Fehler beim Laden der Werkzeuge', 'error');
+                console.error(error);
+            }
+        }
+
+        function updateStats() {
+            const total = allTools.length;
+            const available = allTools.filter(t => t.ist_verfuegbar).length;
+            const borrowed = total - available;
+
+            document.getElementById('totalTools').textContent = total;
+            document.getElementById('availableTools').textContent = available;
+            document.getElementById('borrowedTools').textContent = borrowed;
+        }
+
+        function filterTools(filter) {
+            currentFilter = filter;
+            displayTools();
+
+            // Update button states
+            document.getElementById('btnAll').classList.remove('btn-primary');
+            document.getElementById('btnAvailable').classList.remove('btn-success');
+            document.getElementById('btnBorrowed').classList.remove('btn-secondary');
+
+            if (filter === 'all') {
+                document.getElementById('btnAll').classList.add('btn-primary');
+            } else if (filter === 'verfuegbar') {
+                document.getElementById('btnAvailable').classList.add('btn-success');
+            } else {
+                document.getElementById('btnBorrowed').classList.add('btn-secondary');
+            }
+        }
+
+        function displayTools() {
+            let tools = allTools;
+
+            if (currentFilter === 'verfuegbar') {
+                tools = allTools.filter(t => t.ist_verfuegbar);
+            } else if (currentFilter === 'ausgeliehen') {
+                tools = allTools.filter(t => !t.ist_verfuegbar);
+            }
+
+            const grid = document.getElementById('werkzeugGrid');
+
+            if (tools.length === 0) {
+                grid.innerHTML = '<p style="text-align: center; color: #666;">Keine Werkzeuge gefunden</p>';
+                return;
+            }
+
+            grid.innerHTML = tools.map(tool => {
+                const statusClass = tool.ist_verfuegbar ? 'verfuegbar' : 'ausgeliehen';
+                const statusText = tool.ist_verfuegbar ? 'Verfügbar' : 'Ausgeliehen';
+
+                let borrowInfo = '';
+                if (tool.aktuelle_ausleihe) {
+                    borrowInfo = `
+                        <div class="werkzeug-info">
+                            Ausgeliehen von: <strong>${tool.aktuelle_ausleihe.mitarbeiter_name}</strong><br>
+                            Seit: ${timeSince(tool.aktuelle_ausleihe.ausgeliehen_am)}
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="werkzeug-card">
+                        <div class="werkzeug-header">
+                            <div class="werkzeug-name">${tool.name}</div>
+                            <span class="status-badge ${statusClass}">${statusText}</span>
+                        </div>
+                        <div class="werkzeug-beschreibung">${tool.beschreibung || 'Keine Beschreibung'}</div>
+                        ${borrowInfo}
+                        <div class="werkzeug-info">QR-Code: ${tool.qr_code}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadAusleihen() {
+            try {
+                const response = await fetch('/api/ausleihen?nur_aktiv=true');
+                const ausleihen = await response.json();
+
+                const tbody = document.getElementById('ausleihenBody');
+
+                if (ausleihen.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" style="text-align: center;">Keine aktiven Ausleihen</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = ausleihen.map(ausleihe => {
+                    const dauer = timeSince(ausleihe.ausgeliehen_am);
+                    return `
+                        <tr>
+                            <td>${ausleihe.werkzeug_name}</td>
+                            <td>${ausleihe.mitarbeiter_name}</td>
+                            <td>${formatDateTime(ausleihe.ausgeliehen_am)}</td>
+                            <td>${dauer}</td>
+                        </tr>
+                    `;
+                }).join('');
+            } catch (error) {
+                showMessage('Fehler beim Laden der Ausleihen', 'error');
+                console.error(error);
+            }
+        }
+
+        // Aktualisiere Daten alle 30 Sekunden
+        setInterval(() => {
+            loadWerkzeuge();
+            loadAusleihen();
+        }, 30000);
+
+        // Initial laden
+        loadData();
+    </script>
+</body>
+</html>
